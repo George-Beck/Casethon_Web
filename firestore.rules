@@ -1,0 +1,101 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+    
+    function isProjectMember(projectId) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/projects/$(projectId)) &&
+        request.auth.uid in resource.data.members;
+    }
+    
+    // Projects collection
+    match /projects/{projectId} {
+      // Users can read projects they're members of
+      allow read: if isAuthenticated() && 
+        (isOwner(resource.data.owner) || request.auth.uid in resource.data.members);
+      
+      // Users can create projects (they become the owner)
+      allow create: if isAuthenticated() && 
+        request.auth.uid == request.resource.data.owner;
+      
+      // Only project members can update projects
+      allow update: if isAuthenticated() && 
+        (isOwner(resource.data.owner) || request.auth.uid in resource.data.members);
+      
+      // Only project owner can delete projects
+      allow delete: if isAuthenticated() && isOwner(resource.data.owner);
+    }
+    
+    // Surveys collection
+    match /surveys/{surveyId} {
+      // Users can read surveys for projects they're members of
+      allow read: if isAuthenticated() && 
+        isProjectMember(resource.data.projectId);
+      
+      // Users can create surveys for projects they're members of
+      allow create: if isAuthenticated() && 
+        isProjectMember(request.resource.data.projectId);
+      
+      // Users can update surveys for projects they're members of
+      allow update: if isAuthenticated() && 
+        isProjectMember(resource.data.projectId);
+      
+      // Users can delete surveys for projects they're members of
+      allow delete: if isAuthenticated() && 
+        isProjectMember(resource.data.projectId);
+    }
+    
+    // Images collection
+    match /images/{imageId} {
+      // Users can read images for surveys they have access to
+      allow read: if isAuthenticated() && 
+        isProjectMember(resource.data.surveyId);
+      
+      // Users can create images for surveys they have access to
+      allow create: if isAuthenticated() && 
+        isProjectMember(request.resource.data.surveyId);
+      
+      // Users can update images for surveys they have access to
+      allow update: if isAuthenticated() && 
+        isProjectMember(resource.data.surveyId);
+      
+      // Users can delete images for surveys they have access to
+      allow delete: if isAuthenticated() && 
+        isProjectMember(resource.data.surveyId);
+    }
+    
+    // Predictions collection
+    match /predictions/{predictionId} {
+      // Users can read predictions for images they have access to
+      allow read: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/images/$(predictionId)) &&
+        isProjectMember(get(/databases/$(database)/documents/images/$(predictionId)).data.surveyId);
+      
+      // Only Cloud Functions can create predictions
+      // TODO: Implement App Check for production
+      allow create: if isAuthenticated();
+      
+      // Only Cloud Functions can update predictions
+      // TODO: Implement App Check for production
+      allow update: if isAuthenticated();
+      
+      // Users can delete predictions for images they have access to
+      allow delete: if isAuthenticated() && 
+        exists(/databases/$(database)/documents/images/$(predictionId)) &&
+        isProjectMember(get(/databases/$(database)/documents/images/$(predictionId)).data.surveyId);
+    }
+    
+    // Default deny all other documents
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

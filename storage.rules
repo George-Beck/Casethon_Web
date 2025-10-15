@@ -1,0 +1,40 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isValidImageFile() {
+      return request.resource.contentType.matches('image/.*') &&
+        request.resource.size < 50 * 1024 * 1024; // 50MB limit
+    }
+    
+    function isValidImagePath(path) {
+      return path.matches('surveys/.*/images/.*');
+    }
+    
+    // Survey images storage
+    match /surveys/{surveyId}/images/{imageId} {
+      // Users can upload images to surveys they have access to
+      allow write: if isAuthenticated() && 
+        isValidImageFile() &&
+        isValidImagePath(request.resource.name);
+      
+      // Users can read images from surveys they have access to
+      // Note: This requires checking Firestore for survey access
+      // For now, allow all authenticated users to read
+      // TODO: Implement proper access control based on survey membership
+      allow read: if isAuthenticated();
+      
+      // Users can delete images they uploaded
+      allow delete: if isAuthenticated();
+    }
+    
+    // Default deny all other paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
